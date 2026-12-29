@@ -1,0 +1,35 @@
+#version 450
+layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
+layout(std430,binding=0) readonly buffer Cmd { uint cmd[8]; };
+layout(std430,binding=1) readonly buffer Src { uint src[]; };
+layout(std430,binding=2) readonly buffer Before { uint beforePx[]; };
+layout(std430,binding=3) writeonly buffer After { uint afterPx[]; };
+#define V4 uvec4
+// BEGIN SHARED
+// T29-B 419210 unmasked saturated byte add. Host t29b_cmd_valid() has
+// already proven mode, word count, signed endpoint, source span, alignment
+// and source/destination disjointness. Only frozen private buffers are bound.
+V4 t29b_bytes4(uint p) {
+    return V4(p & 255u, (p >> 8u) & 255u, (p >> 16u) & 255u, p >> 24u);
+}
+uint t29b_word4(V4 p) {
+    return p.x | (p.y << 8u) | (p.z << 16u) | (p.w << 24u);
+}
+void t29b_apply(uint i) {
+    uint mode = cmd[0], words = cmd[1], phase = cmd[2], step = cmd[3];
+    if (i >= words) return;
+    uint s;
+    if (mode == 1u) {
+        s = (i & 1u) != 0u ? cmd[5] : cmd[4];
+    } else if (mode == 2u) {
+        s = src[(phase + i * step) >> 16u];
+    } else {
+        s = src[i];
+    }
+    V4 d = t29b_bytes4(beforePx[i]);
+    V4 v = t29b_bytes4(s);
+    V4 res = min(d + v, V4(255u, 255u, 255u, 255u));
+    afterPx[i] = t29b_word4(res);
+}
+// END SHARED
+void main() { t29b_apply(gl_GlobalInvocationID.x); }

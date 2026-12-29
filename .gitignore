@@ -1,0 +1,30 @@
+# Build outputs
+build*/
+logs*/
+*.nro
+*.elf
+*.exe
+*.dll
+*.o
+*.obj
+*.pdb
+*.lib
+*.exp
+*.a
+*.d
+__pycache__/
+
+# Game assets, saves, packs, and runtime logs (NEVER commit)
+*.npa
+*.nss
+*.ttf
+*.sp35
+*.npf
+savedata/
+*.log
+*.csv
+*.png
+*.jpg
+*.bmp
+*.wav
+*.ogg

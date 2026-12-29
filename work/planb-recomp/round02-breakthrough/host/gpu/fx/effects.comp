@@ -1,0 +1,103 @@
+#version 450
+layout(local_size_x=16,local_size_y=8,local_size_z=1) in;
+layout(std430,binding=0) readonly buffer Cmd { uint cmd[]; };
+layout(std430,binding=1) readonly buffer Pool { uint tex[]; };
+layout(std430,binding=2) readonly buffer Before { uint initialPx[]; };
+layout(std430,binding=3) writeonly buffer After { uint resultPx[]; };
+#define V4 uvec4
+// BEGIN SHARED
+// Row index c addresses eight words of the T15 Batch ABI. Input validation
+// belongs to fx_validate(). Never bind an in-place or writable source.
+V4 bytes4(uint p) {
+    return V4(p & 255u, (p >> 8u) & 255u, (p >> 16u) & 255u, p >> 24u);
+}
+uint word4(V4 p) {
+    return p.x | (p.y << 8u) | (p.z << 16u) | (p.w << 24u);
+}
+V4 mix8(V4 d,V4 s,uint f) {
+    return (d + ((((s-d)*f) & 65535u) >> 8u)) & 255u;
+}
+uint curve8(uint d,uint s,uint threshold) {
+    if (d <= threshold) return ((s*d)>>7u)&255u;
+    return (255u-(((255u-s)*(255u-d))>>7u))&255u;
+}
+V4 readSample(uint c,uint i,uint mode) {
+    uint op=mode&255u;
+    uint p=cmd[c+5u]+i*cmd[c+6u];
+    uint aux=cmd[c+7u];
+    uint at=cmd[c+4u];
+    uint below=aux, fy=cmd[c+3u];
+    if ((mode&1024u)!=0u) {
+        at+=tex[aux+1u+i];
+    } else if ((mode&512u)!=0u) {
+        uint stride=tex[aux];
+        uint q=tex[aux+1u]+i*tex[aux+2u];
+        at+=(q>>16u)*stride+(p>>16u);
+        below=at+stride;
+        fy=(q>>8u)&255u;
+    } else {
+        at+=p>>16u;
+        below+=p>>16u;
+    }
+    if (op!=9u && op!=10u) return bytes4(tex[at]);
+    uint fx=(p>>8u)&255u;
+    // 422EC0 truncates each product independently in both passes.
+    V4 t=((bytes4(tex[at])*(255u-fx))>>8u)+((bytes4(tex[at+1u])*fx)>>8u);
+    V4 b=((bytes4(tex[below])*(255u-fx))>>8u)+((bytes4(tex[below+1u])*fx)>>8u);
+    return ((t*(255u-fy))>>8u)+((b*fy)>>8u);
+}
+V4 shade(uint c,uint i,uint n,uint mode,V4 d) {
+    uint op=mode&255u, f=cmd[c+3u];
+    if (op==8u) return V4(0u,0u,0u,0u);
+    V4 s;
+    if (op==5u || (op>=12u && op<=16u)) {
+        bool odd=(i&1u)!=0u;
+        bool alternate=op==12u || op==13u || (op!=16u && i<(n&~15u));
+        s=bytes4((odd && alternate)?cmd[c+7u]:cmd[c+4u]);
+    } else {
+        s=readSample(c,i,mode);
+    }
+    if (op==7u || op==9u || op==15u) return s;
+    if (op==6u || op==10u) {
+        uint peer=i^1u;
+        if (peer<n) {
+            V4 other=readSample(c,peer,mode);
+            if (op==6u && s.w==255u && other.w==255u) return s;
+            if (op==10u) {
+                s.w=min(255u,s.w+4u);
+                if (s.w==251u && other.w==247u) return s;
+            }
+        }
+        return mix8(d,s,s.w);
+    }
+    if (op==17u) {
+        // 417AA6 blends BGR with the byte mask, leaving destination A intact.
+        V4 outPx=mix8(d,bytes4(cmd[c+7u]),s.x);
+        outPx.w=d.w;
+        return outPx;
+    }
+    if (op==18u) return mix8(d,s,tex[cmd[c+7u]+i]&255u);
+    if ((mode&256u)!=0u) f=(s.w*f)>>8u;
+    if (op==1u || op==5u) s=(s*f)>>8u;
+    if (op==1u || op==5u || op==11u || op==12u)
+        return min(d+s,V4(255u,255u,255u,255u));
+    if (op==2u || op==16u)
+        s=V4(curve8(d.x,s.x,127u),curve8(d.y,s.y,127u),
+             curve8(d.z,s.z,127u),curve8(d.w,s.w,0u));
+    if (op==4u || op==14u) s=(s*d)>>8u;
+    return mix8(d,s,f);
+}
+void shadeCanvas(uint x,uint y) {
+    if (x>=1024u || y>=576u) return;
+    uint pos=y*1024u+x;
+    V4 d=bytes4(initialPx[pos]);
+    for (uint k=0u;k<cmd[0];++k) {
+        uint c=4u+8u*(k*576u+y);
+        uint mode=cmd[c],left=cmd[c+1u],n=cmd[c+2u];
+        if (mode==0u || x<left || x-left>=n) continue;
+        d=shade(c,x-left,n,mode,d);
+    }
+    resultPx[pos]=word4(d);
+}
+// END SHARED
+void main() { shadeCanvas(gl_GlobalInvocationID.x,gl_GlobalInvocationID.y); }

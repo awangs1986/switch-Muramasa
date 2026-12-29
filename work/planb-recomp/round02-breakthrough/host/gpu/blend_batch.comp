@@ -1,0 +1,95 @@
+#version 450
+layout(local_size_x=16, local_size_y=8, local_size_z=1) in;
+struct Row { uvec4 meta; uvec4 addr; };
+layout(std430, binding=0) readonly buffer Commands {
+    uvec4 header;
+    Row rows[];
+};
+layout(std430, binding=1) readonly buffer Sources { uint src[]; };
+layout(std430, binding=2) readonly buffer Initial { uint beforePx[]; };
+layout(std430, binding=3) writeonly buffer Result { uint afterPx[]; };
+
+uvec4 splitPx(uint v) {
+    return (uvec4(v) >> uvec4(0,8,16,24)) & uvec4(255u);
+}
+uint joinPx(uvec4 v) {
+    return v.x | (v.y << 8u) | (v.z << 16u) | (v.w << 24u);
+}
+uvec4 wrapMix(uvec4 d, uvec4 s, uint w) {
+    uvec4 p = ((s - d) * w) & uvec4(65535u);
+    return (d + (p >> 8u)) & uvec4(255u);
+}
+uvec4 curve(uvec4 d, uvec4 s) {
+    uvec4 ff = uvec4(255u);
+    uvec4 lo = ((s*d) >> 7u) & ff;
+    uvec4 hi = (ff - (((ff-s)*(ff-d)) >> 7u)) & ff;
+    return mix(hi, lo, lessThanEqual(d, uvec4(127u,127u,127u,0u)));
+}
+uint getPixel(Row r, uint i) {
+    uint p = r.addr.y + i*r.addr.z;
+    return src[r.addr.x + (p >> 16u)];
+}
+uvec4 bilerp(Row r, uint i) {
+    uint p = r.addr.y + i*r.addr.z;
+    uint a = r.addr.x + (p>>16u), b = r.addr.w + (p>>16u);
+    uint fx = (p>>8u)&255u, fy = r.meta.w;
+    uvec4 t = ((splitPx(src[a])*(255u-fx))>>8u) + ((splitPx(src[a+1u])*fx)>>8u);
+    uvec4 u = ((splitPx(src[b])*(255u-fx))>>8u) + ((splitPx(src[b+1u])*fx)>>8u);
+    return min(((t*(255u-fy))>>8u)+((u*fy)>>8u),uvec4(255u));
+}
+void main() {
+    uvec2 xy = gl_GlobalInvocationID.xy;
+    if (xy.x >= 1024u || xy.y >= 576u) return;
+    uint pos = xy.y*1024u + xy.x;
+    uvec4 d = splitPx(beforePx[pos]);
+    for (uint k=0u; k<header.x; ++k) {
+        Row r = rows[k*576u + xy.y];
+        uint mode=r.meta.x, op=mode & 255u, count=r.meta.z;
+        if (op==0u || xy.x<r.meta.y) continue;
+        uint i=xy.x-r.meta.y;
+        if (i>=count) continue;
+        if (op==8u) { d=uvec4(0u); continue; }
+        if (op==9u || op==10u) {
+            uvec4 val=bilerp(r,i);
+            if (op==9u) { d=val; continue; }
+            uint other=i^1u;
+            if (other<count) {
+                val.w=min(255u,val.w+4u);
+                if (val.w==251u && bilerp(r,other).w==247u) {
+                    d=val;
+                    continue;
+                }
+            }
+            d=wrapMix(d,val,val.w);
+            continue;
+        }
+        uint v;
+        if (op==5u) {
+            bool useSecond = i < (count & ~15u) && (i & 1u)!=0u;
+            v = useSecond ? r.addr.w : r.addr.x;
+        } else {
+            v = getPixel(r, i);
+        }
+        uvec4 s = splitPx(v);
+        uint w = r.meta.w;
+        if ((mode & 256u)!=0u) w=(s.w*w)>>8u;
+        if (op==1u || op==5u) {
+            d=min(uvec4(255u), d+((s*w)>>8u));
+        } else if (op==2u) {
+            d=wrapMix(d, curve(d,s), w);
+        } else if (op==3u) {
+            d=wrapMix(d, s, w);
+        } else if (op==4u) {
+            d=wrapMix(d, (s*d)>>8u, w);
+        } else if (op==6u) {
+            uint other=i^1u;
+            bool copyPair=false;
+            if (s.w==255u && other<count)
+                copyPair=(getPixel(r,other)>>24u)==255u;
+            d=copyPair ? s : wrapMix(d,s,s.w);
+        } else if (op==7u) {
+            d=s;
+        }
+    }
+    afterPx[pos]=joinPx(d);
+}

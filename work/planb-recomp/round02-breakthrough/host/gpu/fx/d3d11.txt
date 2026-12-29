@@ -1,0 +1,62 @@
+DKSH 8960 38a527d4c2e438501ce1a63619f9ee6bee7aac1d97bdf4cf3670186cd454d00f
+verify.cpp
+rejected_rows=17 other_guards=7
+adapter=NVIDIA GeForce RTX 5070 Ti Laptop GPU
+ok=419210-all-65536-pairs layers=1
+ok=417AA6-mask-BGR layers=1
+ok=mask-transition layers=1
+ok=op-01-edges layers=1
+ok=op-02-edges layers=1
+ok=op-03-edges layers=1
+ok=op-04-edges layers=1
+ok=op-05-edges layers=1
+ok=op-06-edges layers=1
+ok=op-07-edges layers=1
+ok=op-08-edges layers=1
+ok=op-09-edges layers=1
+ok=op-10-edges layers=1
+ok=op-11-edges layers=1
+ok=op-12-edges layers=1
+ok=op-13-edges layers=1
+ok=op-14-edges layers=1
+ok=op-15-edges layers=1
+ok=op-16-edges layers=1
+ok=affine-007 layers=1
+ok=affine-006 layers=1
+ok=affine-260 layers=1
+ok=affine-257 layers=1
+ok=affine-002 layers=1
+ok=affine-003 layers=1
+ok=affine-009 layers=1
+ok=affine-010 layers=1
+ok=affine-011 layers=1
+ok=rotate90 layers=1
+ok=shear-wave layers=1
+ok=ripple layers=1
+ok=shake-and-pan layers=1
+ok=black-fade layers=1
+ok=white-flash layers=1
+ok=background-character layers=2
+ok=two-frozen-trails layers=2
+ok=fog-rain-sparks-prefix-01 layers=1
+ok=fog-rain-sparks-prefix-02 layers=2
+ok=fog-rain-sparks-prefix-03 layers=3
+ok=fog-rain-sparks-prefix-04 layers=4
+ok=fog-rain-sparks-prefix-05 layers=5
+ok=fog-rain-sparks-prefix-06 layers=6
+ok=fog-rain-sparks-prefix-07 layers=7
+ok=fog-rain-sparks-prefix-08 layers=8
+ok=fog-rain-sparks-prefix-09 layers=9
+ok=fog-rain-sparks-prefix-10 layers=10
+ok=fog-rain-sparks-prefix-11 layers=11
+ok=fog-rain-sparks-prefix-12 layers=12
+ok=slash-spark-explosion layers=3
+ok=zoom-filtered-pairs layers=1
+ok=T11-row-snapshot layers=1
+ok=417AA6-coverage-0-255 layers=1
+ok=419210-import-three layers=1
+ok=422EC0-pair-tail layers=1
+PASS cases=54 bytes=127401984 bad_bytes=0
+PASS negative control detected alpha error
+Algorithm : SHA256
+Hash      : E3A46F38EC3DEEF9CE8DD549ABA820580200186A12AAED19F90F93325E0369FB
