@@ -131,25 +131,34 @@ All performance accelerations are opt-in and fail-closed. Create plain UTF-8 tex
 
 | File | Value | Effect |
 |---|---|---|
+| `b04-present.txt` | `gpu_linear` | Enables hardware-accelerated `deko3d` 720p presentation (`~209–417 µs/frame` on real NS1) |
 | `b04-t39-fast-eval.txt` | `1` | Enables native ARM64 script evaluator & lookup accelerators |
 | `b04-t04s.txt` | `native` | Enables native C 3×3 box-blur (`0x465B10`) |
 | `b04-t27-npa-ram.txt` | `1` | Enables 16 MiB small-archive RAM cache + 256 MiB NPA entry cache |
 | `b04-t27-img-cache.txt` | `1` | Enables 64 MiB decoded-BGRA image LRU cache |
-| `b04-t15.txt` | `native` | Enables GPU-resident compositing (requires `B04_GPU=1` build) |
-| `b04-t15-fx.txt` | `1` | Enables GPU-accelerated transition/alpha shaders |
 | `b04-d2v3.txt` | `auto` | Enables native NEON D2 compositing |
+| `b04-t15.txt` | `off` | **Real NS1 hardware note**: keep `off` on Tegra X1 hardware (see below); `resident` is currently Ryubing-only |
+| `b04-t15-fx.txt` | `off` | Keep `off` on real NS1 hardware alongside `b04-t15.txt` |
 
-### 3.4 Switch Controls
+> **Real NS1 Hardware Note (`M9 queue failure` / `b04-gpu-safe.txt`)**:
+> On real Tegra X1 Maxwell hardware, enabling `b04-t15.txt = resident` + `b04-t15-fx.txt = on` can flush >1 GiB during the opening CG and push the `deko3d` queue into an error state (`M9 queue failure, cpu on restart`), which creates `sdmc:/muramasa/b04-gpu-safe.txt` and forces CPU safe mode on subsequent launches. Keep `b04-t15.txt = off` and `b04-t15-fx.txt = off` while using `b04-present.txt = gpu_linear`, and delete `sdmc:/muramasa/b04-gpu-safe.txt` if it was created by an earlier run.
+
+### 3.4 Custom Graphical Boot Loading Screen
+During the initial asset & script load, `switch_main.c` automatically renders a `1280×720` graphical splash screen with an animated segmented progress bar and frees the decoded buffer the moment the game takes over the framebuffer:
+- **Runtime SD card splash (no rebuild required)**: place any `1280×720` JPEG at `sdmc:/muramasa/boot_splash.jpg`.
+- **Compile-time embedded splash**: convert your artwork via `host/packaging/make_splash_header.py` into `boot_splash_jpg.h` and build with `-DB04_EMBED_BOOT_SPLASH=1`.
+
+### 3.5 Switch Controls
 - **Touchscreen**: Direct tap to click UI buttons or advance dialogue.
 - **Left Analog Stick**: Virtual mouse cursor movement.
 - **D-Pad**: Snaps cursor directly between main menu / dialogue choices.
 - **A Button**: Confirm / Left-click / Advance text.
 - **B Button**: Cancel / Right-click / Open backlog or menu.
-- **+ (Plus)**: Cleanly flush logs and exit to Homebrew Menu.
+- **+ (Plus)**: Cleanly flush logs and exit to HOME / Homebrew Menu.
 
 ---
 
-## 4. Building from Source
+## 4. Building from Source & Packaging HOME Menu NSP
 
 ### 4.1 Nintendo Switch (`.nro`)
 Requires **devkitPro (`devkitA64`, `libnx`, `deko3d`, `switch-tools`)** and Python 3.12+.
@@ -161,10 +170,50 @@ host\build-nro.cmd
 ```
 
 Output:
-- `build-switch\b04-postinit.nro`
+- `build-switch\b04-postinit.elf` and `build-switch\b04-postinit.nro`
 - `logs\nro-tlsguard.txt` (verify `ok=1` before deploying to Switch!)
 
-### 4.2 Windows x64 Verification Host (`.exe`)
+### 4.2 Extracting the Original Game Icon & Building a Standalone HOME Menu `.nsp`
+Launching via Applet Mode (Album) restricts available RAM. Rather than holding **R** over another game for Title Takeover every time, you can package the compiled `muramasa.elf` directly into a standalone, full-memory Switch HOME Menu **`.nsp`** (`Title ID: 0100B04000540000`, `pool_partition: 0`, 39-bit address space, 1 MiB main thread stack).
+
+All helper scripts live in `work/planb-recomp/round02-breakthrough/host/packaging/`:
+
+1. **Extract a `256×256` Switch JPEG icon from your legally owned `Muramasa_chs.exe`**:
+   ```bash
+   python work/planb-recomp/round02-breakthrough/host/packaging/extract_icon.py \
+       --exe path/to/Muramasa_chs.exe \
+       --out muramasa_icon.jpg
+   ```
+2. **(Optional) Generate a `1280×720` boot splash JPEG / C header**:
+   ```bash
+   python work/planb-recomp/round02-breakthrough/host/packaging/make_splash_header.py \
+       --input path/to/splash_art.jpg \
+       --jpg-out boot_splash.jpg \
+       --header-out boot_splash_jpg.h
+   ```
+3. **Compile `hacBrewPack`** (open-source Switch NCA/NSP packager, e.g. `https://github.com/rlaphoenix/hacBrewPack`):
+   ```bash
+   git clone --depth 1 https://github.com/rlaphoenix/hacBrewPack.git
+   cd hacBrewPack
+   gcc -O2 -I. -Imbedtls/include *.c mbedtls/library/*.c -lws2_32 -o hacbrewpack.exe   # Windows MSYS2/MinGW
+   # (On Linux/macOS omit -lws2_32)
+   ```
+4. **Build the standalone HOME Menu `.nsp`** using your own console's dumped `prod.keys`:
+   ```bash
+   python work/planb-recomp/round02-breakthrough/host/packaging/build_nsp.py \
+       --elf path/to/muramasa.elf \
+       --icon muramasa_icon.jpg \
+       --keys path/to/prod.keys \
+       --devkitpro /opt/devkitpro \
+       --hacbrewpack path/to/hacbrewpack \
+       --out Muramasa_AR54.nsp
+   ```
+   - `build_nsp.py` runs `elf2nso` → `npdmtool` (using `muramasa_npdm.json` with `allow_debug: true, force_debug: false`) → `nacptool` (patching UTF-8 display title `装甲恶鬼村正`) → `hacBrewPack` (automatically filtering non-32-hex 22.x keys into a temporary file that is deleted immediately after packing).
+5. **Install on Switch**:
+   - Open **DBI** → **Run MTP Responder** and copy `Muramasa_AR54.nsp` directly into **`5: SD Card install`**, or install `SD:/Muramasa_AR54.nsp` via DBI / Awoo / Sphaira.
+   - Return to the Switch HOME Menu and launch **`装甲恶鬼村正`** directly in full-memory Application mode.
+
+### 4.3 Windows x64 Verification Host (`.exe`)
 Requires **Visual Studio 2022 Build Tools (x64)** for offline bit-exact differential verification and unit tests.
 
 ```bat
@@ -172,7 +221,7 @@ cd work\planb-recomp\round02-breakthrough
 host\build-windows-x64.cmd
 ```
 
-### 4.3 Running Standalone Native Script VM Unit Tests
+### 4.4 Running Standalone Native Script VM Unit Tests
 ```bat
 cl /nologo /std:c11 /W4 /WX /O2 ^
    /Iwork\planb-recomp\round02-breakthrough\host\script_vm\runtime ^

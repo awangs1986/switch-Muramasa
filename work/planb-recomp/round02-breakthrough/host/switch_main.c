@@ -528,6 +528,64 @@ static void b04_sw_ovl_text(uint32_t *dst, uint32_t stride_px,
 
 /* Paints the loading screen.  Runs on the supervisor thread only, and only
  * while the game does not own the framebuffer. */
+#ifdef B04_EMBED_BOOT_SPLASH
+#include "boot_splash_jpg.h"
+#endif
+extern unsigned char *stbi_load_from_memory(unsigned char const *buffer, int len,
+                                            int *x, int *y,
+                                            int *channels_in_file,
+                                            int desired_channels);
+extern void stbi_image_free(void *retval_from_stbi_load);
+static uint32_t *g_sw_splash_rgba;
+static int g_sw_splash_w, g_sw_splash_h, g_sw_splash_tried;
+static void b04_sw_splash_free(void)
+{
+    if (g_sw_splash_rgba != NULL) {
+        stbi_image_free(g_sw_splash_rgba);
+        g_sw_splash_rgba = NULL;
+    }
+}
+static void b04_sw_splash_try_load(void)
+{
+    int sw = 0, sh = 0, sc = 0;
+    if (g_sw_splash_tried) return;
+    g_sw_splash_tried = 1;
+    /* 1. Prefer user-provided sdmc:/muramasa/boot_splash.jpg if present */
+    {
+        FILE *f = fopen("sdmc:/muramasa/boot_splash.jpg", "rb");
+        if (f != NULL) {
+            if (fseek(f, 0, SEEK_END) == 0) {
+                long sz = ftell(f);
+                if (sz > 0 && sz <= 4 * 1024 * 1024 && fseek(f, 0, SEEK_SET) == 0) {
+                    unsigned char *buf = (unsigned char *)malloc((size_t)sz);
+                    if (buf != NULL) {
+                        if (fread(buf, 1u, (size_t)sz, f) == (size_t)sz) {
+                            g_sw_splash_rgba = (uint32_t *)stbi_load_from_memory(
+                                buf, (int)sz, &sw, &sh, &sc, 4);
+                        }
+                        free(buf);
+                    }
+                }
+            }
+            fclose(f);
+        }
+    }
+#ifdef B04_EMBED_BOOT_SPLASH
+    /* 2. Fall back to compile-time embedded 1280x720 JPEG splash */
+    if (g_sw_splash_rgba == NULL) {
+        g_sw_splash_rgba = (uint32_t *)stbi_load_from_memory(
+            b04_boot_splash_jpg, (int)b04_boot_splash_jpg_len,
+            &sw, &sh, &sc, 4);
+    }
+#endif
+    if (g_sw_splash_rgba != NULL && sw > 0 && sh > 0) {
+        g_sw_splash_w = sw;
+        g_sw_splash_h = sh;
+    } else {
+        b04_sw_splash_free();
+    }
+}
+
 static unsigned g_sw_ovl_draws;
 static void b04_sw_ovl_draw(unsigned tick, uint64_t elapsed_ms)
 {
@@ -546,7 +604,7 @@ static void b04_sw_ovl_draw(unsigned tick, uint64_t elapsed_ms)
     int n, y;
     unsigned pos;
 
-    if (g_sw_fb_game_owns || g_sw_fb_failed) return;
+    if (g_sw_fb_game_owns || g_sw_fb_failed) { b04_sw_splash_free(); return; }
 #ifdef B04_GPU
     if (!sw_gpu && !g_sw_fb_ready) return;
 #else
@@ -578,6 +636,40 @@ static void b04_sw_ovl_draw(unsigned tick, uint64_t elapsed_ms)
         int bar_x = 80;
         int bar_w = fb_w - 2 * bar_x;
         int status_y = 320;
+        b04_sw_splash_try_load();
+        if (g_sw_splash_rgba != NULL && g_sw_splash_w > 0 && g_sw_splash_h > 0) {
+            int copy_w = (fb_w < g_sw_splash_w) ? fb_w : g_sw_splash_w;
+            int copy_h = (fb_h < g_sw_splash_h) ? fb_h : g_sw_splash_h;
+            int row;
+            for (row = 0; row < copy_h; ++row) {
+                memcpy(dst + (size_t)row * stride_px,
+                       g_sw_splash_rgba + (size_t)row * (size_t)g_sw_splash_w,
+                       (size_t)copy_w * 4u);
+            }
+            /* Animate the 12 crimson segments in the bottom-right LOADING bar */
+            {
+                const uint32_t seg_on = B04_SW_RGBA(0xB8, 0x24, 0x22);
+                const uint32_t seg_hi = B04_SW_RGBA(0xE8, 0x42, 0x38);
+                const uint32_t seg_off = B04_SW_RGBA(0x28, 0x12, 0x16);
+                unsigned active = 1u + (tick % 12u);
+                unsigned sidx;
+                for (sidx = 0u; sidx < 12u; ++sidx) {
+                    int sx = 1021 + (int)sidx * 17;
+                    uint32_t col = (sidx + 1u == active) ? seg_hi
+                                 : (sidx < active) ? seg_on : seg_off;
+                    b04_sw_ovl_fill(dst, stride_px, fb_w, fb_h, sx, 669, 13, 9, col);
+                }
+            }
+            /* Subtle build & boot timer in bottom-left */
+            {
+                char tag[64];
+                const uint32_t warm = B04_SW_RGBA(0xC8, 0xA8, 0x78);
+                snprintf(tag, sizeof(tag), "AR54  BOOT %u.%uS",
+                         (unsigned)(since_entry / 1000u),
+                         (unsigned)((since_entry % 1000u) / 100u));
+                b04_sw_ovl_text(dst, stride_px, fb_w, fb_h, 24, fb_h - 32, tag, warm, 2);
+            }
+        } else {
         b04_sw_ovl_fill(dst, stride_px, fb_w, fb_h, 0, 0, fb_w, fb_h, bg);
         b04_sw_ovl_text(dst, stride_px, fb_w, fb_h, 80, 96,
                         "MURAMASA SWITCH PORT", fg, title_scale);
@@ -621,6 +713,7 @@ static void b04_sw_ovl_draw(unsigned tick, uint64_t elapsed_ms)
         }
         b04_sw_ovl_text(dst, stride_px, fb_w, fb_h, 80, fb_h - 60,
                         "+ EXITS    A CLICK    B BACK    Y RETURN", dim, 2);
+        }
     }
 #ifdef B04_GPU
     if (sw_gpu) b04_gpu_publish((const uint8_t *)dst,1280,720,stride,true,0u,0u);
