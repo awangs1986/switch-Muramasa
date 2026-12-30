@@ -9,6 +9,10 @@
 ![Method](https://img.shields.io/badge/Method-Static%20Recompilation-amber)
 ![Status](https://img.shields.io/badge/Status-Experimental-orange)
 
+![Concept artwork: Full Metal Daemon Muramasa on a first-generation Nintendo Switch](docs/media/muramasa-switch-concept.jpg)
+
+*AI-generated concept illustration of the intended handheld experience. Not an actual in-game screenshot or hardware test result.*
+
 > **To the best of our knowledge, as of December 30, 2026, this may be the world's first publicly documented, title-specific native Nintendo Switch homebrew port of Full Metal Daemon: Muramasa based on static recompilation.**
 
 Bring Nitroplus's 2009 PC visual novel to the original Nintendo Switch through ahead-of-time x86 → C11 → ARM64 recompilation, with native Switch graphics, audio and input. This is not a PC emulator running on the console, a cloud-streaming client, or an official Nintendo/Nitroplus release.

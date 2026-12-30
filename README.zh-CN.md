@@ -9,6 +9,10 @@
 ![Method](https://img.shields.io/badge/Method-Static%20Recompilation-amber)
 ![Status](https://img.shields.io/badge/Status-Experimental-orange)
 
+![《装甲恶鬼村正》在初代 Nintendo Switch 上运行的概念效果图](docs/media/muramasa-switch-concept.jpg)
+
+*AI 生成的掌机运行概念效果图，并非游戏实机截图或真机测试凭证。*
+
 > **据目前公开资料所知，截至 2026 年 12 月 30 日，本项目很可能是全球首个公开记录、针对《装甲恶鬼村正》本篇、基于静态重编译的 Nintendo Switch 原生 Homebrew 移植版本。**
 
 将 Nitroplus 于 2009 年推出的经典 PC 视觉小说带到初代 Nintendo Switch。本项目采用 x86 → C11 → ARM64 静态重编译技术，结合原生图形、音频及输入后端，在 Switch 上运行游戏引擎。
